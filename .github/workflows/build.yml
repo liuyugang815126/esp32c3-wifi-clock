@@ -16,6 +16,7 @@ jobs:
 
       - name: Install arduino-cli
         run: |
+          set -e
           curl -fsSL https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Linux_64bit.tar.gz | tar xz
           sudo install arduino-cli /usr/local/bin/
           arduino-cli version
@@ -26,26 +27,24 @@ jobs:
           arduino-cli lib install "Adafruit SSD1306" "Adafruit GFX Library"
 
       - name: Compile
+        id: compile
+        continue-on-error: true
         run: |
-          arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,FlashFreq=80,FlashSize=4M" --output-dir out ClockCN
+          arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,FlashFreq=80,FlashSize=4M" --output-dir out ClockCN 2>&1 | tee compile.log
           ls -la out
 
-      - name: Merge into single bin
+      - name: Push build log
+        if: always()
         run: |
-          set -e
-          BOOTAPP=$(find ~/.arduino15/packages/esp32/hardware/esp32/4.0.0 -name boot_app0.bin | head -1)
-          echo "boot_app0: $BOOTAPP"
-          ESPTOOL=$(find ~/.arduino15/packages/esp32 -name "esptool.py" | head -1)
-          if [ -z "$ESPTOOL" ]; then pip install esptool; ESPTOOL=esptool; fi
-          python3 "$ESPTOOL" --chip esp32c3 merge_bin -o out/ClockCN_merged.bin \
-            --flash_mode dio --flash_freq 80m --flash_size 4MB \
-            0x0 out/ClockCN.ino.bootloader.bin \
-            0x8000 out/ClockCN.ino.partitions.bin \
-            0xe000 "$BOOTAPP" \
-            0x10000 out/ClockCN.ino.bin
-          ls -la out
+          echo "conclusion=${{ steps.compile.outcome }}" >> compile.log
+          git config user.name "build-bot"
+          git config user.email "build-bot@users.noreply.github.com"
+          git add -f compile.log
+          git commit -m "build log for run ${{ github.run_number }}" || echo "nothing to commit"
+          git push || true
 
       - name: Publish release
+        if: steps.compile.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
