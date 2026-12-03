@@ -1,0 +1,53 @@
+name: build-bin
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Linux_64bit.tar.gz | tar xz
+          sudo install arduino-cli /usr/local/bin/
+          arduino-cli version
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@4.0.0
+          arduino-cli lib install "Adafruit SSD1306" "Adafruit GFX Library"
+
+      - name: Compile
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,FlashFreq=80,FlashSize=4M" --output-dir out ClockCN
+          ls -la out
+
+      - name: Merge into single bin
+        run: |
+          set -e
+          BOOTAPP=$(find ~/.arduino15/packages/esp32/hardware/esp32/4.0.0 -name boot_app0.bin | head -1)
+          echo "boot_app0: $BOOTAPP"
+          ESPTOOL=$(find ~/.arduino15/packages/esp32 -name "esptool.py" | head -1)
+          if [ -z "$ESPTOOL" ]; then pip install esptool; ESPTOOL=esptool; fi
+          python3 "$ESPTOOL" --chip esp32c3 merge_bin -o out/ClockCN_merged.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x0 out/ClockCN.ino.bootloader.bin \
+            0x8000 out/ClockCN.ino.partitions.bin \
+            0xe000 "$BOOTAPP" \
+            0x10000 out/ClockCN.ino.bin
+          ls -la out
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ClockCN build ${{ github.run_number }}
+          files: out/*.bin
