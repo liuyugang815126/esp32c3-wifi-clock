@@ -1,25 +1,18 @@
-/* 中文版：ESP32-C3 + 0.96" SSD1306 WiFi 时钟
+/* 中文版：ESP32-C3 + 0.96" SSD1306 WiFi 时钟（带网页配网）
  * 基于 Abaymelethil/rolling-digit-wifi-clock-esp32（MIT License）改写
- * 改动：东八区 CST-8 / 24 小时制 / 底部中文日期「12月3日 星期四」
- *
- * 硬件：ESP32-C3，4MB flash
- * 屏幕：0.96" SSD1306 128x64 I2C，地址 0x3C
- * 接线：SDA -> GPIO8，SCL -> GPIO9，VCC -> 3.3V，GND -> GND
+ * 改动：东八区 CST-8 / 24 小时制 / 底部中文日期 / WiFiManager 手机配网
  */
 
 #include <WiFi.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <WiFiManager.h>
 #include "time.h"
 #include "cn_font.h"
 
-// ---------------- 配置区 ----------------
-const char* ssid     = "YOUR_WIFI_SSID";       // 改成你的 Wi-Fi 名称
-const char* password = "YOUR_WIFI_PASSWORD";   // 改成你的 Wi-Fi 密码
-
-const char* timezoneCST = "CST-8";             // 中国标准时间 UTC+8（无夏令时）
-const char* ntpServer   = "cn.pool.ntp.org";   // 国内 NTP 服务器
+const char* timezoneCST = "CST-8";
+const char* ntpServer   = "cn.pool.ntp.org";
 
 #define I2C_SDA 8
 #define I2C_SCL 9
@@ -71,24 +64,17 @@ void setup() {
   display.setTextSize(1);
 
   display.clearDisplay();
-  drawCenteredString("Live WiFi Clock", 28);
+  drawCenteredString("ClockCN", 26);
+  drawCenteredString("WiFi Setup: ClockCN-Setup", 40);
   display.display();
 
-  display.clearDisplay();
-  drawCenteredString("Connecting to WiFi...", 28);
-  display.display();
-
-  WiFi.begin(ssid, password);
-  int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 40) {
-    delay(100);
-    attempts++;
-  }
+  WiFiManager wm;
+  wm.setConfigPortalTimeout(180);
+  bool connected = wm.autoConnect("ClockCN-Setup");
 
   display.clearDisplay();
-  if (WiFi.status() == WL_CONNECTED) {
+  if (connected) {
     configTzTime(timezoneCST, ntpServer);
-
     struct tm timeinfo;
     int timeout = 0;
     while (!getLocalTime(&timeinfo) && timeout < 20) {
